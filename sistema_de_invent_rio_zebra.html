@@ -1,0 +1,912 @@
+<!DOCTYPE html>
+<html lang="pt-BR">
+<head>
+    <meta charset="UTF-8">
+    <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no">
+    <title>Inventário Pro - Coletores Zebra</title>
+    <!-- Tailwind CSS -->
+    <script src="https://cdn.tailwindcss.com"></script>
+    <!-- Fonte Inter -->
+    <link href="https://fonts.googleapis.com/css2?family=Inter:wght@400;500;600;700;800&display=swap" rel="stylesheet">
+    <!-- Lucide Icons -->
+    <script src="https://unpkg.com/lucide@latest"></script>
+    <style>
+        body {
+            font-family: 'Inter', sans-serif;
+            -webkit-tap-highlight-color: transparent;
+            overscroll-behavior-y: contain;
+        }
+        /* Animações de flash para feedback visual de bip */
+        @keyframes flashGreen {
+            0% { background-color: #22c55e; color: white; }
+            100% { background-color: #f8fafc; color: inherit; }
+        }
+        @keyframes flashRed {
+            0% { background-color: #ef4444; color: white; }
+            100% { background-color: #f8fafc; color: inherit; }
+        }
+        .flash-success {
+            animation: flashGreen 0.5s ease-out;
+        }
+        .flash-error {
+            animation: flashRed 0.6s ease-out;
+        }
+        /* Esconde scrollbar mas mantém funcionalidade */
+        .no-scrollbar::-webkit-scrollbar {
+            display: none;
+        }
+        .no-scrollbar {
+            -ms-overflow-style: none;
+            scrollbar-width: none;
+        }
+    </style>
+</head>
+<body class="bg-slate-100 text-slate-900 min-h-screen flex flex-col">
+
+    <!-- Cabeçalho Industrial Compacto -->
+    <header class="bg-slate-900 text-white shadow-md sticky top-0 z-30">
+        <div class="max-w-3xl mx-auto px-3 py-2.5 flex items-center justify-between">
+            <div class="flex items-center space-x-2">
+                <div class="bg-emerald-600 p-1.5 rounded-lg">
+                    <i data-lucide="scan-barcode" class="w-5 h-5 text-white"></i>
+                </div>
+                <div>
+                    <h1 class="text-sm sm:text-base font-bold leading-tight tracking-tight">Inventário Zebra</h1>
+                    <div id="connection-status" class="flex items-center space-x-1.5 text-[11px] font-medium text-amber-400">
+                        <span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span>
+                        <span>Conectando à nuvem...</span>
+                    </div>
+                </div>
+            </div>
+            
+            <!-- Resumo Rápido no Topo -->
+            <div class="flex items-center space-x-3 text-right">
+                <div class="hidden sm:block">
+                    <div class="text-[10px] text-slate-400 uppercase font-semibold">SKUs</div>
+                    <div id="header-skus" class="text-sm font-bold text-white leading-none">0</div>
+                </div>
+                <div class="bg-slate-800 px-2.5 py-1 rounded-lg border border-slate-700">
+                    <div class="text-[10px] text-emerald-400 uppercase font-bold leading-none mb-0.5">Total</div>
+                    <div id="header-total" class="text-base font-extrabold text-white leading-none">0</div>
+                </div>
+            </div>
+        </div>
+
+        <!-- Abas de Navegação Grandonas para Touch -->
+        <nav class="max-w-3xl mx-auto flex border-t border-slate-800 bg-slate-900">
+            <button id="tab-btn-scan" onclick="switchTab('scan')" class="flex-1 py-2.5 text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 border-b-4 border-emerald-500 text-emerald-400 bg-slate-800/50 transition-colors">
+                <i data-lucide="qr-code" class="w-4 h-4"></i>
+                <span>COLETAR</span>
+            </button>
+            <button id="tab-btn-list" onclick="switchTab('list')" class="flex-1 py-2.5 text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 border-b-4 border-transparent text-slate-400 hover:text-white transition-colors">
+                <i data-lucide="list-checks" class="w-4 h-4"></i>
+                <span>ITENS (<span id="tab-count">0</span>)</span>
+            </button>
+            <button id="tab-btn-export" onclick="switchTab('export')" class="flex-1 py-2.5 text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 border-b-4 border-transparent text-slate-400 hover:text-white transition-colors">
+                <i data-lucide="download" class="w-4 h-4"></i>
+                <span>EXPORTAR</span>
+            </button>
+        </nav>
+    </header>
+
+    <!-- Conteúdo Principal -->
+    <main id="main-container" class="flex-1 max-w-3xl w-full mx-auto p-3 pb-16 transition-colors duration-200">
+
+        <!-- ABA 1: TELA DE COLETA (OTIMIZADA PARA ZEBRA) -->
+        <section id="tab-scan" class="space-y-3">
+            
+            <!-- Seletor de Modo de Leitura -->
+            <div class="grid grid-cols-2 gap-2 bg-white p-1.5 rounded-xl shadow-sm border border-slate-200">
+                <button id="mode-fast-btn" onclick="setMode('fast')" class="py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 bg-blue-700 text-white shadow-sm transition-all">
+                    <i data-lucide="zap" class="w-4 h-4"></i>
+                    <span>Rápido (1 Bip = +1)</span>
+                </button>
+                <button id="mode-manual-btn" onclick="setMode('manual')" class="py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 text-slate-600 hover:bg-slate-100 transition-all">
+                    <i data-lucide="hash" class="w-4 h-4"></i>
+                    <span>Qtd. Manual</span>
+                </button>
+            </div>
+
+            <!-- Cartão Principal de Entrada -->
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-3.5 space-y-3">
+                
+                <!-- Campo de Endereço / Localização com Trava -->
+                <div>
+                    <div class="flex items-center justify-between mb-1">
+                        <label for="input-location" class="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center space-x-1">
+                            <i data-lucide="map-pin" class="w-3.5 h-3.5 text-blue-700"></i>
+                            <span>Endereço / Rua / Local</span>
+                        </label>
+                        <button type="button" id="btn-lock-location" onclick="toggleLockLocation()" class="text-xs font-bold px-2 py-0.5 rounded-md flex items-center space-x-1 bg-slate-200 text-slate-700 transition-colors">
+                            <i data-lucide="unlock" id="icon-lock-location" class="w-3 h-3"></i>
+                            <span id="text-lock-location">Destravado</span>
+                        </button>
+                    </div>
+                    <input type="text" id="input-location" placeholder="Ex: RUA-A-01 (Opcional)" autocomplete="off"
+                        class="w-full px-3 py-3 text-base font-bold uppercase bg-slate-50 border-2 border-slate-300 rounded-xl focus:border-blue-600 focus:bg-white focus:outline-none transition-colors">
+                </div>
+
+                <!-- Campo Principal: Código de Barras (SKU / EAN) -->
+                <div>
+                    <label for="input-barcode" class="text-xs font-bold text-slate-700 uppercase tracking-wide flex items-center justify-between mb-1">
+                        <span class="flex items-center space-x-1">
+                            <i data-lucide="barcode" class="w-4 h-4 text-emerald-700"></i>
+                            <span>Código de Barras (SKU / EAN)</span>
+                        </span>
+                        <span id="autofocus-badge" class="text-[10px] bg-emerald-100 text-emerald-800 px-1.5 py-0.5 rounded font-bold">AUTO-FOCO ATIVO</span>
+                    </label>
+                    <div class="relative">
+                        <input type="text" id="input-barcode" inputmode="text" placeholder="BIPE O CÓDIGO AQUI..." autocomplete="off"
+                            class="w-full pl-3.5 pr-12 py-4 text-lg sm:text-xl font-extrabold tracking-wide bg-emerald-50/50 border-2 border-emerald-600 rounded-xl focus:border-emerald-700 focus:ring-4 focus:ring-emerald-500/20 focus:bg-white focus:outline-none transition-all">
+                        <button type="button" onclick="clearBarcodeField()" class="absolute right-2 top-1/2 -translate-y-1/2 p-2 text-slate-400 hover:text-slate-700">
+                            <i data-lucide="x-circle" class="w-6 h-6"></i>
+                        </button>
+                    </div>
+                </div>
+
+                <!-- Campo de Quantidade (Visível/Focado no Modo Manual) -->
+                <div id="qty-container" class="hidden bg-blue-50 border-2 border-blue-200 rounded-xl p-3 space-y-2">
+                    <label for="input-qty" class="text-xs font-bold text-blue-900 uppercase tracking-wide flex items-center space-x-1">
+                        <i data-lucide="layers" class="w-4 h-4 text-blue-700"></i>
+                        <span>Quantidade Coletada</span>
+                    </label>
+                    <div class="flex items-center space-x-2">
+                        <button type="button" onclick="adjustQty(-1)" class="w-14 h-12 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-extrabold text-2xl active:scale-95 transition-transform flex items-center justify-center">-</button>
+                        <input type="number" id="input-qty" value="1" min="1" step="any" inputmode="decimal"
+                            class="flex-1 h-12 text-center text-2xl font-extrabold bg-white border-2 border-blue-400 rounded-xl focus:border-blue-600 focus:outline-none">
+                        <button type="button" onclick="adjustQty(1)" class="w-14 h-12 rounded-xl bg-white border-2 border-blue-300 text-blue-800 font-extrabold text-2xl active:scale-95 transition-transform flex items-center justify-center">+</button>
+                    </div>
+                </div>
+
+                <!-- Botão Grande de Confirmação -->
+                <button type="button" id="btn-submit-scan" onclick="handleManualSubmit()"
+                    class="w-full py-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:bg-emerald-800 active:scale-[0.99] text-white font-extrabold text-base sm:text-lg shadow-md flex items-center justify-center space-x-2 transition-all">
+                    <i data-lucide="check-circle-2" class="w-6 h-6"></i>
+                    <span>REGISTRAR COLETA</span>
+                </button>
+
+                <!-- Campos Opcionais Retráteis: Operador & Observação -->
+                <div class="pt-2 border-t border-slate-100 grid grid-cols-1 sm:grid-cols-2 gap-2">
+                    <div>
+                        <label for="input-operator" class="text-[11px] font-bold text-slate-500 uppercase">Operador (Opcional)</label>
+                        <input type="text" id="input-operator" placeholder="Ex: João / Coletor 01" autocomplete="off"
+                            class="w-full mt-0.5 px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:border-blue-600 focus:outline-none">
+                    </div>
+                    <div>
+                        <label for="input-note" class="text-[11px] font-bold text-slate-500 uppercase">Observação (Opcional)</label>
+                        <input type="text" id="input-note" placeholder="Ex: Caixa avariada" autocomplete="off"
+                            class="w-full mt-0.5 px-3 py-2 text-sm bg-slate-50 border border-slate-300 rounded-lg focus:border-blue-600 focus:outline-none">
+                    </div>
+                </div>
+            </div>
+
+            <!-- Feedback do Último Bip -->
+            <div id="last-scan-card" class="hidden bg-slate-900 text-white rounded-xl p-3.5 shadow-sm border-l-8 border-emerald-500 flex items-center justify-between">
+                <div class="min-w-0 pr-2">
+                    <div class="text-[10px] font-bold text-emerald-400 uppercase tracking-wider flex items-center space-x-1">
+                        <i data-lucide="check" class="w-3.5 h-3.5"></i>
+                        <span>ÚLTIMO REGISTRO SALVO</span>
+                    </div>
+                    <div id="last-scan-barcode" class="text-lg font-extrabold truncate mt-0.5">---</div>
+                    <div id="last-scan-meta" class="text-xs text-slate-300 truncate">Local: ---</div>
+                </div>
+                <div class="text-right shrink-0 bg-slate-800 px-3 py-2 rounded-lg">
+                    <div class="text-[10px] text-slate-400 font-bold uppercase">QTD</div>
+                    <div id="last-scan-qty" class="text-2xl font-extrabold text-emerald-400 leading-none">+1</div>
+                </div>
+            </div>
+
+        </section>
+
+        <!-- ABA 2: ITENS COLETADOS, RESUMO E BUSCA -->
+        <section id="tab-list" class="hidden space-y-3">
+            
+            <!-- Cards de Resumo em Tempo Real -->
+            <div class="grid grid-cols-3 gap-2">
+                <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 text-center">
+                    <div class="text-[10px] sm:text-xs font-bold text-slate-500 uppercase">Unidades</div>
+                    <div id="stat-total-units" class="text-xl sm:text-2xl font-extrabold text-emerald-700 mt-0.5">0</div>
+                </div>
+                <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 text-center">
+                    <div class="text-[10px] sm:text-xs font-bold text-slate-500 uppercase">SKUs Únicos</div>
+                    <div id="stat-unique-skus" class="text-xl sm:text-2xl font-extrabold text-blue-700 mt-0.5">0</div>
+                </div>
+                <div class="bg-white p-3 rounded-xl shadow-sm border border-slate-200 text-center">
+                    <div class="text-[10px] sm:text-xs font-bold text-slate-500 uppercase">Locais</div>
+                    <div id="stat-unique-locations" class="text-xl sm:text-2xl font-extrabold text-slate-800 mt-0.5">0</div>
+                </div>
+            </div>
+
+            <!-- Barra de Busca -->
+            <div class="bg-white p-2.5 rounded-xl shadow-sm border border-slate-200 flex items-center space-x-2">
+                <i data-lucide="search" class="w-5 h-5 text-slate-400 ml-1"></i>
+                <input type="text" id="search-input" oninput="renderInventoryList()" placeholder="Buscar por código, local ou operador..."
+                    class="flex-1 text-sm sm:text-base bg-transparent focus:outline-none">
+                <button onclick="document.getElementById('search-input').value=''; renderInventoryList();" class="p-1 text-slate-400 hover:text-slate-700">
+                    <i data-lucide="x" class="w-4 h-4"></i>
+                </button>
+            </div>
+
+            <!-- Lista de Itens -->
+            <div id="inventory-list" class="space-y-2">
+                <!-- Preenchido via JS -->
+                <div class="bg-white rounded-xl p-8 text-center text-slate-500 border border-slate-200">
+                    <i data-lucide="package-open" class="w-10 h-10 mx-auto mb-2 text-slate-300"></i>
+                    <p class="font-semibold text-sm">Nenhum item coletado ainda.</p>
+                </div>
+            </div>
+
+            <!-- Botão Limpar Inventário -->
+            <div class="pt-4">
+                <button onclick="openClearModal()" class="w-full py-3 rounded-xl bg-red-50 hover:bg-red-100 text-red-700 border border-red-200 font-bold text-sm flex items-center justify-center space-x-2 transition-colors">
+                    <i data-lucide="trash-2" class="w-4 h-4"></i>
+                    <span>LIMPAR TODO O INVENTÁRIO</span>
+                </button>
+            </div>
+        </section>
+
+        <!-- ABA 3: EXPORTAÇÃO DE DADOS -->
+        <section id="tab-export" class="hidden space-y-3">
+            
+            <div class="bg-white rounded-xl shadow-sm border border-slate-200 p-4 space-y-4">
+                <div>
+                    <h2 class="text-base font-extrabold text-slate-900 flex items-center space-x-2">
+                        <i data-lucide="file-spreadsheet" class="w-5 h-5 text-emerald-700"></i>
+                        <span>Extração de Dados para Excel</span>
+                    </h2>
+                    <p class="text-xs text-slate-500 mt-1">
+                        Os arquivos CSV são gerados com separador <strong>ponto e vírgula (;)</strong> e codificação UTF-8 para abrir diretamente no Excel em Português com colunas corretas.
+                    </p>
+                </div>
+
+                <!-- Botão 1: CSV Detalhado -->
+                <button onclick="exportCSV('detailed')" class="w-full p-4 rounded-xl bg-emerald-600 hover:bg-emerald-700 active:scale-[0.99] text-white shadow-md flex items-center justify-between transition-all">
+                    <div class="flex items-center space-x-3 text-left">
+                        <div class="bg-emerald-500 p-2.5 rounded-lg">
+                            <i data-lucide="file-down" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <div class="font-extrabold text-sm sm:text-base">Exportar CSV Detalhado</div>
+                            <div class="text-xs text-emerald-100">Cada bip com Data/Hora, Local, Código, Qtd, Operador e Obs.</div>
+                        </div>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-5 h-5 shrink-0"></i>
+                </button>
+
+                <!-- Botão 2: CSV Agrupado (Resumo) -->
+                <button onclick="exportCSV('grouped')" class="w-full p-4 rounded-xl bg-blue-700 hover:bg-blue-800 active:scale-[0.99] text-white shadow-md flex items-center justify-between transition-all">
+                    <div class="flex items-center space-x-3 text-left">
+                        <div class="bg-blue-600 p-2.5 rounded-lg">
+                            <i data-lucide="table-2" class="w-6 h-6"></i>
+                        </div>
+                        <div>
+                            <div class="font-extrabold text-sm sm:text-base">Exportar Resumo Agrupado (CSV)</div>
+                            <div class="text-xs text-blue-100">Soma total das quantidades por Código de Barras + Localização.</div>
+                        </div>
+                    </div>
+                    <i data-lucide="chevron-right" class="w-5 h-5 shrink-0"></i>
+                </button>
+
+                <!-- Botões Secundários: JSON e Copiar -->
+                <div class="grid grid-cols-1 sm:grid-cols-2 gap-2.5 pt-2 border-t border-slate-100">
+                    <button onclick="exportJSON()" class="py-3 px-4 rounded-xl bg-slate-800 hover:bg-slate-900 text-white font-bold text-sm flex items-center justify-center space-x-2 transition-colors">
+                        <i data-lucide="file-json" class="w-4 h-4"></i>
+                        <span>Baixar JSON</span>
+                    </button>
+                    <button onclick="copyToClipboard()" class="py-3 px-4 rounded-xl bg-slate-200 hover:bg-slate-300 text-slate-800 font-bold text-sm flex items-center justify-center space-x-2 transition-colors">
+                        <i data-lucide="copy" class="w-4 h-4"></i>
+                        <span>Copiar Dados (Excel)</span>
+                    </button>
+                </div>
+            </div>
+
+            <!-- Informações da Sessão -->
+            <div class="bg-slate-200/70 rounded-xl p-3 text-xs text-slate-600 space-y-1">
+                <div class="font-bold text-slate-800 flex items-center space-x-1">
+                    <i data-lucide="cloud" class="w-3.5 h-3.5"></i>
+                    <span>Sincronização em Nuvem Ativa</span>
+                </div>
+                <p>Todos os itens coletados são salvos online automaticamente. Você pode acessar este mesmo endereço no computador para baixar a planilha consolidada.</p>
+                <p class="pt-1 font-mono text-[10px] text-slate-500 break-all">ID Sessão/Usuário: <span id="display-userid">---</span></p>
+            </div>
+        </section>
+
+    </main>
+
+    <!-- MODAL DE EDIÇÃO DE QUANTIDADE -->
+    <div id="edit-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-4">
+            <div>
+                <h3 class="text-lg font-extrabold text-slate-900">Editar Registro</h3>
+                <p id="edit-modal-barcode" class="text-sm font-mono font-bold text-blue-700 mt-0.5 break-all">---</p>
+            </div>
+            <div>
+                <label class="text-xs font-bold text-slate-600 uppercase">Quantidade</label>
+                <input type="number" id="edit-modal-qty" min="0.01" step="any" inputmode="decimal"
+                    class="w-full mt-1 px-3 py-3 text-2xl font-extrabold text-center border-2 border-slate-300 rounded-xl focus:border-blue-600 focus:outline-none">
+            </div>
+            <div>
+                <label class="text-xs font-bold text-slate-600 uppercase">Localização</label>
+                <input type="text" id="edit-modal-location"
+                    class="w-full mt-1 px-3 py-2.5 text-sm font-bold uppercase border-2 border-slate-300 rounded-xl focus:border-blue-600 focus:outline-none">
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-2">
+                <button onclick="closeEditModal()" class="py-3 rounded-xl bg-slate-200 text-slate-800 font-bold text-sm">Cancelar</button>
+                <button onclick="saveEditItem()" class="py-3 rounded-xl bg-blue-700 text-white font-bold text-sm">Salvar</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- MODAL DE CONFIRMAÇÃO DE EXCLUSÃO TOTAL -->
+    <div id="clear-modal" class="hidden fixed inset-0 z-50 bg-slate-900/70 backdrop-blur-sm flex items-center justify-center p-4">
+        <div class="bg-white rounded-2xl shadow-xl w-full max-w-sm p-5 space-y-4 text-center">
+            <div class="w-12 h-12 rounded-full bg-red-100 text-red-600 flex items-center justify-center mx-auto">
+                <i data-lucide="alert-triangle" class="w-6 h-6"></i>
+            </div>
+            <div>
+                <h3 class="text-lg font-extrabold text-slate-900">Limpar Inventário?</h3>
+                <p class="text-sm text-slate-600 mt-1">
+                    Esta ação apagará <strong>TODOS</strong> os itens coletados na nuvem permanentemente. Recomendamos exportar o CSV antes.
+                </p>
+            </div>
+            <div class="grid grid-cols-2 gap-2 pt-2">
+                <button onclick="closeClearModal()" class="py-3 rounded-xl bg-slate-200 text-slate-800 font-bold text-sm">Cancelar</button>
+                <button onclick="confirmClearAll()" class="py-3 rounded-xl bg-red-600 text-white font-bold text-sm">Sim, Apagar Tudo</button>
+            </div>
+        </div>
+    </div>
+
+    <!-- NOTIFICAÇÃO TOAST (Substitui alert) -->
+    <div id="toast" class="fixed bottom-4 left-1/2 -translate-x-1/2 z-50 hidden px-4 py-2.5 rounded-xl shadow-lg text-white font-bold text-sm flex items-center space-x-2 max-w-[90vw]">
+        <span id="toast-msg">Mensagem</span>
+    </div>
+
+    <!-- Lógica Principal + Firebase -->
+    <script type="module">
+        import { initializeApp } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-app.js";
+        import { getAuth, signInAnonymously, signInWithCustomToken } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-auth.js";
+        import { getFirestore, collection, doc, addDoc, updateDoc, deleteDoc, onSnapshot, getDocs } from "https://www.gstatic.com/firebasejs/11.6.1/firebase-firestore.js";
+
+        // Configuração do Ambiente (Firebase)
+        const appId = typeof __app_id !== 'undefined' ? __app_id : 'inventario-zebra-default';
+        const firebaseConfig = JSON.parse(typeof __firebase_config !== 'undefined' ? __firebase_config : '{}');
+
+        let app, auth, db, currentUser = null;
+        let inventoryRef = null;
+        let inventoryItems = [];
+        let scanMode = 'fast'; // 'fast' ou 'manual'
+        let isLocationLocked = false;
+        let currentTab = 'scan';
+        let editingItemId = null;
+
+        // ============================================================
+        // SÍNTESE DE ÁUDIO (Web Audio API - Beep de Sucesso/Erro)
+        // ============================================================
+        let audioCtx = null;
+        function playBeep(type = 'success') {
+            try {
+                if (!audioCtx) {
+                    audioCtx = new (window.AudioContext || window.webkitAudioContext)();
+                }
+                if (audioCtx.state === 'suspended') {
+                    audioCtx.resume();
+                }
+                const osc = audioCtx.createOscillator();
+                const gain = audioCtx.createGain();
+                osc.connect(gain);
+                gain.connect(audioCtx.destination);
+
+                if (type === 'success') {
+                    // Beep agudo e rápido estilo leitor industrial
+                    osc.type = 'sine';
+                    osc.frequency.setValueAtTime(1400, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.09);
+                } else {
+                    // Beep grave e duplo de erro
+                    osc.type = 'sawtooth';
+                    osc.frequency.setValueAtTime(280, audioCtx.currentTime);
+                    gain.gain.setValueAtTime(0.25, audioCtx.currentTime);
+                    osc.start();
+                    osc.stop(audioCtx.currentTime + 0.25);
+                }
+            } catch (e) {
+                console.warn('Áudio não suportado:', e);
+            }
+        }
+
+        function triggerVisualFlash(type = 'success') {
+            const container = document.getElementById('main-container');
+            container.classList.remove('flash-success', 'flash-error');
+            void container.offsetWidth; // força reflow
+            container.classList.add(type === 'success' ? 'flash-success' : 'flash-error');
+        }
+
+        // ============================================================
+        // TOAST DE NOTIFICAÇÃO
+        // ============================================================
+        let toastTimer = null;
+        window.showToast = function(message, type = 'success') {
+            const toast = document.getElementById('toast');
+            const msgEl = document.getElementById('toast-msg');
+            toast.className = 'fixed bottom-4 left-1/2 -translate-x-1/2 z-50 px-4 py-2.5 rounded-xl shadow-lg text-white font-bold text-sm flex items-center space-x-2 max-w-[90vw] transition-all';
+            if (type === 'success') toast.classList.add('bg-emerald-700');
+            else if (type === 'error') toast.classList.add('bg-red-600');
+            else toast.classList.add('bg-slate-800');
+            
+            msgEl.textContent = message;
+            toast.classList.remove('hidden');
+            clearTimeout(toastTimer);
+            toastTimer = setTimeout(() => toast.classList.add('hidden'), 2500);
+        };
+
+        // ============================================================
+        // INICIALIZAÇÃO DO FIREBASE (Auth antes de Queries)
+        // ============================================================
+        function setStatus(state, text) {
+            const el = document.getElementById('connection-status');
+            if (state === 'online') {
+                el.className = 'flex items-center space-x-1.5 text-[11px] font-medium text-emerald-400';
+                el.innerHTML = `<span class="w-2 h-2 rounded-full bg-emerald-400"></span><span>${text}</span>`;
+            } else if (state === 'error') {
+                el.className = 'flex items-center space-x-1.5 text-[11px] font-medium text-red-400';
+                el.innerHTML = `<span class="w-2 h-2 rounded-full bg-red-400"></span><span>${text}</span>`;
+            } else {
+                el.className = 'flex items-center space-x-1.5 text-[11px] font-medium text-amber-400';
+                el.innerHTML = `<span class="w-2 h-2 rounded-full bg-amber-400 animate-pulse"></span><span>${text}</span>`;
+            }
+        }
+
+        async function initFirebase() {
+            try {
+                if (!firebaseConfig || !firebaseConfig.apiKey) {
+                    setStatus('error', 'Sem config Firebase');
+                    return;
+                }
+                app = initializeApp(firebaseConfig);
+                auth = getAuth(app);
+                db = getFirestore(app);
+
+                if (typeof __initial_auth_token !== 'undefined' && __initial_auth_token) {
+                    await signInWithCustomToken(auth, __initial_auth_token);
+                } else {
+                    await signInAnonymously(auth);
+                }
+                currentUser = auth.currentUser;
+                document.getElementById('display-userid').textContent = currentUser?.uid || 'anon';
+
+                // Coleção pública compartilhada entre coletores e computador
+                inventoryRef = collection(db, 'artifacts', appId, 'public', 'data', 'inventario_items');
+                setStatus('online', 'Nuvem sincronizada');
+
+                // Listener em tempo real (sem queries compostas - RULE 2)
+                onSnapshot(inventoryRef, (snapshot) => {
+                    const items = [];
+                    snapshot.forEach((docSnap) => {
+                        items.push({ id: docSnap.id, ...docSnap.data() });
+                    });
+                    // Ordena em memória: mais recentes primeiro
+                    items.sort((a, b) => (b.timestamp || 0) - (a.timestamp || 0));
+                    inventoryItems = items;
+                    updateStats();
+                    renderInventoryList();
+                }, (error) => {
+                    console.error('Erro onSnapshot:', error);
+                    setStatus('error', 'Erro de sincronização');
+                });
+
+            } catch (err) {
+                console.error('Erro ao inicializar Firebase:', err);
+                setStatus('error', 'Offline / Erro');
+            }
+        }
+
+        // ============================================================
+        // CONTROLE DE INTERFACE, ABAS E FOCO (ZEBRA)
+        // ============================================================
+        window.switchTab = function(tab) {
+            currentTab = tab;
+            ['scan', 'list', 'export'].forEach(t => {
+                document.getElementById(`tab-${t}`).classList.toggle('hidden', t !== tab);
+                const btn = document.getElementById(`tab-btn-${t}`);
+                if (t === tab) {
+                    btn.className = 'flex-1 py-2.5 text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 border-b-4 border-emerald-500 text-emerald-400 bg-slate-800/50 transition-colors';
+                } else {
+                    btn.className = 'flex-1 py-2.5 text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 border-b-4 border-transparent text-slate-400 hover:text-white transition-colors';
+                }
+            });
+            if (tab === 'scan') {
+                setTimeout(() => focusBarcode(), 50);
+            }
+        };
+
+        window.setMode = function(mode) {
+            scanMode = mode;
+            const fastBtn = document.getElementById('mode-fast-btn');
+            const manualBtn = document.getElementById('mode-manual-btn');
+            const qtyContainer = document.getElementById('qty-container');
+
+            if (mode === 'fast') {
+                fastBtn.className = 'py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 bg-blue-700 text-white shadow-sm transition-all';
+                manualBtn.className = 'py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 text-slate-600 hover:bg-slate-100 transition-all';
+                qtyContainer.classList.add('hidden');
+            } else {
+                manualBtn.className = 'py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 bg-blue-700 text-white shadow-sm transition-all';
+                fastBtn.className = 'py-2.5 px-2 rounded-lg text-xs sm:text-sm font-bold flex items-center justify-center space-x-1.5 text-slate-600 hover:bg-slate-100 transition-all';
+                qtyContainer.classList.remove('hidden');
+            }
+            focusBarcode();
+        };
+
+        window.toggleLockLocation = function() {
+            isLocationLocked = !isLocationLocked;
+            const btn = document.getElementById('btn-lock-location');
+            const icon = document.getElementById('icon-lock-location');
+            const text = document.getElementById('text-lock-location');
+            const input = document.getElementById('input-location');
+
+            if (isLocationLocked) {
+                btn.className = 'text-xs font-bold px-2 py-0.5 rounded-md flex items-center space-x-1 bg-amber-500 text-white transition-colors';
+                text.textContent = 'Travado';
+                input.readOnly = true;
+                input.classList.add('bg-amber-50', 'border-amber-400');
+                icon.setAttribute('data-lucide', 'lock');
+            } else {
+                btn.className = 'text-xs font-bold px-2 py-0.5 rounded-md flex items-center space-x-1 bg-slate-200 text-slate-700 transition-colors';
+                text.textContent = 'Destravado';
+                input.readOnly = false;
+                input.classList.remove('bg-amber-50', 'border-amber-400');
+                icon.setAttribute('data-lucide', 'unlock');
+            }
+            lucide.createIcons();
+            focusBarcode();
+        };
+
+        window.adjustQty = function(delta) {
+            const input = document.getElementById('input-qty');
+            let val = parseFloat(input.value) || 0;
+            val = Math.max(1, val + delta);
+            input.value = val;
+        };
+
+        window.clearBarcodeField = function() {
+            document.getElementById('input-barcode').value = '';
+            focusBarcode();
+        };
+
+        function focusBarcode() {
+            if (currentTab === 'scan') {
+                const el = document.getElementById('input-barcode');
+                if (el) el.focus();
+            }
+        }
+
+        // ============================================================
+        // REGISTRO DE BIP / COLETA
+        // ============================================================
+        async function registerScan(barcodeRaw, qtyRaw) {
+            const barcode = (barcodeRaw || '').trim();
+            const location = (document.getElementById('input-location').value || '').trim().toUpperCase() || 'SEM LOCAL';
+            const operator = (document.getElementById('input-operator').value || '').trim();
+            const note = (document.getElementById('input-note').value || '').trim();
+            const qty = parseFloat(qtyRaw);
+
+            if (!barcode) {
+                playBeep('error');
+                triggerVisualFlash('error');
+                showToast('Informe ou bipe um código de barras!', 'error');
+                focusBarcode();
+                return;
+            }
+            if (isNaN(qty) || qty <= 0) {
+                playBeep('error');
+                triggerVisualFlash('error');
+                showToast('Quantidade inválida!', 'error');
+                return;
+            }
+            if (!currentUser || !inventoryRef) {
+                playBeep('error');
+                showToast('Sem conexão com a nuvem.', 'error');
+                return;
+            }
+
+            // Feedback imediato para o operador Zebra
+            playBeep('success');
+            triggerVisualFlash('success');
+
+            const now = Date.now();
+            const itemData = {
+                barcode,
+                location,
+                qty,
+                operator,
+                note,
+                timestamp: now,
+                dateStr: new Date(now).toLocaleString('pt-BR')
+            };
+
+            // Atualiza cartão de último bip
+            document.getElementById('last-scan-card').classList.remove('hidden');
+            document.getElementById('last-scan-barcode').textContent = barcode;
+            document.getElementById('last-scan-meta').textContent = `Local: ${location}` + (operator ? ` • ${operator}` : '');
+            document.getElementById('last-scan-qty').textContent = `+${qty}`;
+
+            // Limpa campos para o próximo bip
+            document.getElementById('input-barcode').value = '';
+            document.getElementById('input-qty').value = '1';
+            if (!isLocationLocked) {
+                // Mantém o local preenchido se o usuário não travou? Melhor manter para facilitar prateleira, ou limpar.
+                // Para agilidade em estoque, manter preenchido e permitir travar é mais seguro.
+            }
+            focusBarcode();
+
+            try {
+                await addDoc(inventoryRef, itemData);
+            } catch (err) {
+                console.error('Erro ao salvar:', err);
+                playBeep('error');
+                showToast('Erro ao salvar na nuvem!', 'error');
+            }
+        }
+
+        window.handleManualSubmit = function() {
+            const barcode = document.getElementById('input-barcode').value;
+            const qty = scanMode === 'fast' ? 1 : document.getElementById('input-qty').value;
+            registerScan(barcode, qty);
+        };
+
+        // Listeners de teclado (Leitor Zebra envia Enter após o código)
+        document.getElementById('input-barcode').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                const val = e.target.value.trim();
+                if (!val) return;
+                if (scanMode === 'fast') {
+                    registerScan(val, 1);
+                } else {
+                    const qtyInput = document.getElementById('input-qty');
+                    qtyInput.focus();
+                    qtyInput.select();
+                }
+            }
+        });
+
+        document.getElementById('input-qty').addEventListener('keydown', (e) => {
+            if (e.key === 'Enter') {
+                e.preventDefault();
+                handleManualSubmit();
+            }
+        });
+
+        // ============================================================
+        // ESTATÍSTICAS E RENDERIZAÇÃO DA LISTA
+        // ============================================================
+        function updateStats() {
+            let totalUnits = 0;
+            const skuSet = new Set();
+            const locSet = new Set();
+
+            inventoryItems.forEach(item => {
+                totalUnits += Number(item.qty) || 0;
+                if (item.barcode) skuSet.add(item.barcode);
+                if (item.location) locSet.add(item.location);
+            });
+
+            const formattedTotal = Number.isInteger(totalUnits) ? totalUnits : totalUnits.toFixed(2);
+            document.getElementById('header-total').textContent = formattedTotal;
+            document.getElementById('header-skus').textContent = skuSet.size;
+            document.getElementById('tab-count').textContent = inventoryItems.length;
+            document.getElementById('stat-total-units').textContent = formattedTotal;
+            document.getElementById('stat-unique-skus').textContent = skuSet.size;
+            document.getElementById('stat-unique-locations').textContent = locSet.size;
+        }
+
+        window.renderInventoryList = function() {
+            const listEl = document.getElementById('inventory-list');
+            const query = (document.getElementById('search-input').value || '').trim().toLowerCase();
+
+            const filtered = inventoryItems.filter(item => {
+                if (!query) return true;
+                return (item.barcode || '').toLowerCase().includes(query) ||
+                       (item.location || '').toLowerCase().includes(query) ||
+                       (item.operator || '').toLowerCase().includes(query) ||
+                       (item.note || '').toLowerCase().includes(query);
+            });
+
+            if (filtered.length === 0) {
+                listEl.innerHTML = `
+                    <div class="bg-white rounded-xl p-8 text-center text-slate-500 border border-slate-200">
+                        <p class="font-semibold text-sm">${query ? 'Nenhum item encontrado na busca.' : 'Nenhum item coletado ainda.'}</p>
+                    </div>`;
+                return;
+            }
+
+            listEl.innerHTML = filtered.slice(0, 150).map(item => `
+                <div class="bg-white rounded-xl p-3 shadow-sm border border-slate-200 flex items-center justify-between gap-2">
+                    <div class="min-w-0 flex-1">
+                        <div class="flex items-center space-x-2">
+                            <span class="font-mono font-extrabold text-sm sm:text-base text-slate-900 truncate">${escapeHtml(item.barcode)}</span>
+                        </div>
+                        <div class="flex flex-wrap items-center gap-x-2 gap-y-0.5 mt-1 text-xs text-slate-500">
+                            <span class="font-bold text-blue-700 bg-blue-50 px-1.5 py-0.5 rounded">${escapeHtml(item.location || 'SEM LOCAL')}</span>
+                            <span>${escapeHtml(item.dateStr || '')}</span>
+                            ${item.operator ? `<span>• ${escapeHtml(item.operator)}</span>` : ''}
+                        </div>
+                        ${item.note ? `<div class="text-xs text-amber-700 mt-1 italic">Obs: ${escapeHtml(item.note)}</div>` : ''}
+                    </div>
+                    <div class="flex items-center space-x-1.5 shrink-0">
+                        <div class="bg-emerald-50 border border-emerald-200 text-emerald-800 px-2.5 py-1.5 rounded-lg text-center min-w-[48px]">
+                            <div class="text-sm sm:text-base font-extrabold leading-none">${item.qty}</div>
+                        </div>
+                        <button onclick="openEditModal('${item.id}')" class="p-2 rounded-lg bg-slate-100 hover:bg-blue-100 text-slate-600 hover:text-blue-700" title="Editar">
+                            <i data-lucide="pencil" class="w-4 h-4"></i>
+                        </button>
+                        <button onclick="deleteItem('${item.id}')" class="p-2 rounded-lg bg-slate-100 hover:bg-red-100 text-slate-600 hover:text-red-700" title="Excluir">
+                            <i data-lucide="trash-2" class="w-4 h-4"></i>
+                        </button>
+                    </div>
+                </div>
+            `).join('');
+
+            lucide.createIcons();
+        };
+
+        function escapeHtml(str) {
+            return String(str).replace(/[&<>"']/g, s => ({'&':'&amp;','<':'&lt;','>':'&gt;','"':'&quot;',"'":'&#39;'}[s]));
+        }
+
+        // ============================================================
+        // EDIÇÃO E EXCLUSÃO
+        // ============================================================
+        window.openEditModal = function(id) {
+            const item = inventoryItems.find(i => i.id === id);
+            if (!item) return;
+            editingItemId = id;
+            document.getElementById('edit-modal-barcode').textContent = item.barcode;
+            document.getElementById('edit-modal-qty').value = item.qty;
+            document.getElementById('edit-modal-location').value = item.location || '';
+            document.getElementById('edit-modal').classList.remove('hidden');
+        };
+
+        window.closeEditModal = function() {
+            editingItemId = null;
+            document.getElementById('edit-modal').classList.add('hidden');
+        };
+
+        window.saveEditItem = async function() {
+            if (!editingItemId || !currentUser) return;
+            const qty = parseFloat(document.getElementById('edit-modal-qty').value);
+            const location = (document.getElementById('edit-modal-location').value || '').trim().toUpperCase() || 'SEM LOCAL';
+            if (isNaN(qty) || qty <= 0) {
+                showToast('Quantidade inválida', 'error');
+                return;
+            }
+            try {
+                await updateDoc(doc(db, 'artifacts', appId, 'public', 'data', 'inventario_items', editingItemId), {
+                    qty, location
+                });
+                closeEditModal();
+                showToast('Registro atualizado!');
+            } catch (err) {
+                showToast('Erro ao atualizar', 'error');
+            }
+        };
+
+        window.deleteItem = async function(id) {
+            if (!currentUser) return;
+            try {
+                await deleteDoc(doc(db, 'artifacts', appId, 'public', 'data', 'inventario_items', id));
+                showToast('Item removido');
+            } catch (err) {
+                showToast('Erro ao remover', 'error');
+            }
+        };
+
+        window.openClearModal = () => document.getElementById('clear-modal').classList.remove('hidden');
+        window.closeClearModal = () => document.getElementById('clear-modal').classList.add('hidden');
+
+        window.confirmClearAll = async function() {
+            if (!currentUser || !inventoryRef) return;
+            try {
+                const snap = await getDocs(inventoryRef);
+                const deletes = [];
+                snap.forEach(d => deletes.push(deleteDoc(d.ref)));
+                await Promise.all(deletes);
+                closeClearModal();
+                document.getElementById('last-scan-card').classList.add('hidden');
+                showToast('Inventário limpo com sucesso!');
+            } catch (err) {
+                showToast('Erro ao limpar inventário', 'error');
+            }
+        };
+
+        // ============================================================
+        // EXPORTAÇÃO (CSV Excel PT-BR, Resumo Agrupado, JSON, Copiar)
+        // ============================================================
+        function downloadFile(content, filename, mimeType) {
+            const blob = new Blob([content], { type: mimeType });
+            const url = URL.createObjectURL(blob);
+            const a = document.createElement('a');
+            a.href = url;
+            a.download = filename;
+            document.body.appendChild(a);
+            a.click();
+            document.body.removeChild(a);
+            URL.revokeObjectURL(url);
+        }
+
+        window.exportCSV = function(type) {
+            if (inventoryItems.length === 0) {
+                showToast('Nenhum dado para exportar!', 'error');
+                return;
+            }
+            const BOM = '\uFEFF'; // Garante acentuação correta no Excel PT-BR
+            const nowStr = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+
+            if (type === 'detailed') {
+                const header = 'Data/Hora;Localização;Código de Barras;Quantidade;Operador;Observação\n';
+                const rows = inventoryItems.map(i => {
+                    const qty = String(i.qty).replace('.', ',');
+                    return `"${i.dateStr || ''}";"${i.location || ''}";"${i.barcode || ''}";"${qty}";"${i.operator || ''}";"${(i.note || '').replace(/"/g, '""')}"`;
+                }).join('\n');
+                downloadFile(BOM + header + rows, `inventario-detalhado-${nowStr}.csv`, 'text/csv;charset=utf-8;');
+                showToast('CSV Detalhado baixado!');
+            } else {
+                const grouped = {};
+                inventoryItems.forEach(i => {
+                    const key = `${i.barcode}|||${i.location || 'SEM LOCAL'}`;
+                    if (!grouped[key]) {
+                        grouped[key] = { barcode: i.barcode, location: i.location || 'SEM LOCAL', qty: 0 };
+                    }
+                    grouped[key].qty += Number(i.qty) || 0;
+                });
+                const header = 'Localização;Código de Barras;Quantidade Total\n';
+                const rows = Object.values(grouped)
+                    .sort((a, b) => a.location.localeCompare(b.location) || a.barcode.localeCompare(b.barcode))
+                    .map(g => `"${g.location}";"${g.barcode}";"${String(g.qty).replace('.', ',')}"`)
+                    .join('\n');
+                downloadFile(BOM + header + rows, `inventario-resumo-${nowStr}.csv`, 'text/csv;charset=utf-8;');
+                showToast('CSV Resumo baixado!');
+            }
+        };
+
+        window.exportJSON = function() {
+            if (inventoryItems.length === 0) {
+                showToast('Nenhum dado para exportar!', 'error');
+                return;
+            }
+            const nowStr = new Date().toISOString().slice(0, 16).replace(/[:T]/g, '-');
+            downloadFile(JSON.stringify(inventoryItems, null, 2), `inventario-${nowStr}.json`, 'application/json');
+            showToast('JSON baixado!');
+        };
+
+        window.copyToClipboard = function() {
+            if (inventoryItems.length === 0) {
+                showToast('Nenhum dado para copiar!', 'error');
+                return;
+            }
+            const header = 'Data/Hora\tLocalização\tCódigo de Barras\tQuantidade\tOperador\tObservação\n';
+            const rows = inventoryItems.map(i => `${i.dateStr || ''}\t${i.location || ''}\t${i.barcode || ''}\t${String(i.qty).replace('.', ',')}\t${i.operator || ''}\t${i.note || ''}`).join('\n');
+            const textarea = document.createElement('textarea');
+            textarea.value = header + rows;
+            document.body.appendChild(textarea);
+            textarea.select();
+            try {
+                document.execCommand('copy');
+                showToast('Copiado! Cole no Excel.');
+            } catch (e) {
+                showToast('Erro ao copiar', 'error');
+            }
+            document.body.removeChild(textarea);
+        };
+
+        // Inicialização ao carregar a página
+        window.addEventListener('DOMContentLoaded', () => {
+            lucide.createIcons();
+            initFirebase();
+            focusBarcode();
+        });
+    </script>
+</body>
+</html>
